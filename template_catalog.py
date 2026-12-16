@@ -2,6 +2,18 @@
 
 Only templates that have a working generator are marked ready.
 """
+import re
+
+
+def infer_template_id(name="", description="", category="", selected_template_id=None):
+    """Return an explicitly selected template or infer the supported shop starter."""
+    if selected_template_id:
+        return selected_template_id
+    text = " ".join((str(name or ""), str(description or ""), str(category or ""))).lower()
+    if re.search(r"\b(shop|retail|inventory|tuckshop)\b", text):
+        return "shop_inventory"
+    return None
+
 TEMPLATES = [
     {
         "id": "shop_inventory",

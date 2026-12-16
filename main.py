@@ -5,6 +5,7 @@ import json
 import uuid
 import zipfile
 import shutil
+import copy
 
 from kivy.app import App
 from kivy.metrics import dp, sp
@@ -15,7 +16,8 @@ from threading import Thread
 
 from github_builder import upload_and_dispatch
 from project_schema import normalize_project, validate_project
-from template_catalog import list_templates
+from template_catalog import list_templates, infer_template_id
+from blueprint_engine import build_blueprint, format_blueprint
 
 from kivy.uix.screenmanager import ScreenManager, Screen
 from kivy.uix.boxlayout import BoxLayout
@@ -27,17 +29,29 @@ from kivy.uix.popup import Popup
 
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECTS_FILE = os.path.join(APP_DIR, "idea2apk_projects.json")
-EXPORT_DIR = os.path.join(APP_DIR, "exports")
 
 
 class IDEA2APK(App):
 
     def build(self):
         self.title = "IDEA2APK NEXT"
+        self.data_dir = self.user_data_dir
+        os.makedirs(self.data_dir, exist_ok=True)
+        self.projects_file = os.path.join(self.data_dir, "idea2apk_projects.json")
+        self.export_dir = os.path.join(self.data_dir, "exports")
+        legacy_projects_file = os.path.join(APP_DIR, "idea2apk_projects.json")
+        if (
+            not os.path.exists(self.projects_file)
+            and os.path.isfile(legacy_projects_file)
+            and os.path.abspath(legacy_projects_file) != os.path.abspath(self.projects_file)
+        ):
+            try:
+                shutil.copy2(legacy_projects_file, self.projects_file)
+            except OSError:
+                pass
         self.projects = self.load_projects()
         self.current_project = None
-        self.selected_template_id = "shop_inventory"
+        self.selected_template_id = None
         self.generated_code = ""
 
         self.manager = ScreenManager()
@@ -116,7 +130,7 @@ class IDEA2APK(App):
         layout.add_widget(
             self.make_button(
                 "SMART APP PLANNER",
-                self.open_planner
+                self.start_new_project
             )
         )
 
@@ -287,13 +301,12 @@ class IDEA2APK(App):
             spacing=dp(8)
         )
 
-        root.add_widget(
-            self.make_label(
-                "GENERATED APP CODE",
-                45,
-                20
-            )
+        self.result_heading = self.make_label(
+            "BLUEPRINT REVIEW",
+            45,
+            20
         )
+        root.add_widget(self.result_heading)
 
         self.result_text = TextInput(
             readonly=True,
@@ -303,6 +316,27 @@ class IDEA2APK(App):
         )
 
         root.add_widget(self.result_text)
+
+        root.add_widget(
+            self.make_button(
+                "EDIT / APPROVE BLUEPRINT",
+                self.edit_blueprint
+            )
+        )
+
+        root.add_widget(
+            self.make_button(
+                "SAVE PROJECT",
+                self.save_current_project
+            )
+        )
+
+        root.add_widget(
+            self.make_button(
+                "GENERATE APP CODE",
+                self.generate_app_code
+            )
+        )
 
         root.add_widget(
             self.make_button(
@@ -363,7 +397,12 @@ class IDEA2APK(App):
             "app_type": self.type_input.text.strip(),
             "features": self.features_input.text.strip(),
             "category": self.type_input.text.strip().lower() or "business",
-            "template_id": self.selected_template_id or "shop_inventory"
+            "template_id": infer_template_id(
+                name, description, self.type_input.text, self.selected_template_id
+            ),
+            "blueprint": (self.current_project or {}).get("blueprint"),
+            "blueprint_text": (self.current_project or {}).get("blueprint_text", ""),
+            "blueprint_approved": (self.current_project or {}).get("blueprint_approved", False)
         }
 
         data = normalize_project(data)
@@ -381,20 +420,71 @@ class IDEA2APK(App):
         if not data:
             return
 
-        blueprint = (
-            "IDEA2APK APP BLUEPRINT\n\n"
-            "APP NAME: " + data["name"] + "\n\n"
-            "DESCRIPTION: " + data["description"] + "\n\n"
-            "TARGET USERS: " + data["target"] + "\n\n"
-            "APP TYPE: " + data["app_type"] + "\n\n"
-            "FEATURES:\n" + data["features"] + "\n\n"
-            "NEXT STEP: Generate the application code."
+        structured = build_blueprint(data)
+        blueprint_text = format_blueprint(structured)
+
+        data["blueprint"] = structured
+        data["blueprint_text"] = blueprint_text
+        data["blueprint_approved"] = False
+
+        self.generated_code = ""
+        self.current_project = data
+        self.result_heading.text = "BLUEPRINT REVIEW"
+        self.result_text.text = blueprint_text
+        self.manager.current = "result"
+        self.message(
+            "Blueprint V2 generated. Review the suggestions and use "
+            "EDIT / APPROVE BLUEPRINT before generating app code."
         )
 
-        self.generated_code = blueprint
-        self.current_project = data
-        self.result_text.text = blueprint
-        self.manager.current = "result"
+    def edit_blueprint(self, *args):
+        if not self.current_project or not self.current_project.get("blueprint_text"):
+            self.message("Generate a blueprint first.")
+            return
+
+        body = BoxLayout(
+            orientation="vertical",
+            padding=dp(10),
+            spacing=dp(8)
+        )
+        editor = TextInput(
+            text=self.current_project.get("blueprint_text", ""),
+            multiline=True,
+            font_size=sp(13)
+        )
+        body.add_widget(editor)
+
+        actions = BoxLayout(
+            size_hint_y=None,
+            height=dp(46),
+            spacing=dp(8)
+        )
+        save_button = Button(text="APPROVE BLUEPRINT")
+        cancel_button = Button(text="CANCEL")
+        actions.add_widget(save_button)
+        actions.add_widget(cancel_button)
+        body.add_widget(actions)
+
+        popup = Popup(
+            title="REVIEW AND EDIT BLUEPRINT",
+            content=body,
+            size_hint=(0.96, 0.92)
+        )
+
+        def approve(_button):
+            edited = editor.text.strip()
+            if not edited:
+                self.message("Blueprint cannot be empty.")
+                return
+            self.current_project["blueprint_text"] = edited
+            self.current_project["blueprint_approved"] = True
+            self.result_text.text = edited
+            popup.dismiss()
+            self.message("Blueprint approved. Save the project before generating code.")
+
+        save_button.bind(on_release=approve)
+        cancel_button.bind(on_release=popup.dismiss)
+        popup.open()
 
     # APP CODE GENERATION
 
@@ -404,12 +494,56 @@ class IDEA2APK(App):
         if not data:
             return
 
+        if data.get("template_id") != "shop_inventory":
+            self.message(
+                "This app idea does not have a working code-generation template yet. "
+                "Select Shop & Inventory from Template Gallery, or use an app idea "
+                "that matches that template. Other templates are still planned."
+            )
+            return
+
+        if not data.get("blueprint_text") or not data.get("blueprint_approved"):
+            self.message("Generate, review and approve the blueprint before generating app code.")
+            return
+
+        approved_inputs = (data.get("blueprint") or {}).get("user_inputs", {})
+        current_features = [
+            item.strip()
+            for item in data.get("features", "").replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        if (
+            approved_inputs.get("name") != data.get("name")
+            or approved_inputs.get("description") != (data.get("description") or "Not provided by user")
+            or approved_inputs.get("target") != (data.get("target") or "Not provided by user")
+            or approved_inputs.get("category") != (data.get("app_type") or data.get("category") or "General")
+            or approved_inputs.get("features", []) != current_features
+        ):
+            self.message("Your app details have changed since blueprint approval. Generate and approve a fresh blueprint first.")
+            return
+
+        saved_project = next(
+            (
+                project for project in self.projects
+                if project.get("id") == data.get("id")
+            ),
+            None
+        )
+        if (
+            not saved_project
+            or not saved_project.get("blueprint_approved")
+            or saved_project.get("blueprint_text") != data.get("blueprint_text")
+        ):
+            self.message("Save this approved blueprint first, then generate app code.")
+            return
+
         try:
             from generator_engine import generate_app_code
 
             code = generate_app_code(data)
             self.generated_code = code
             self.current_project = data
+            self.result_heading.text = "GENERATED APP CODE"
             self.result_text.text = code
             self.manager.current = "result"
             self.message(
@@ -425,35 +559,38 @@ class IDEA2APK(App):
     # SAVE AND LOAD PROJECTS
 
     def load_projects(self):
+        """Load saved projects without sharing mutable objects with the editor."""
         try:
-            if os.path.exists(PROJECTS_FILE):
-                with open(
-                    PROJECTS_FILE,
-                    "r",
-                    encoding="utf-8"
-                ) as file:
-                    return json.load(file)
-        except Exception:
-            pass
-
-        return []
+            if not os.path.exists(self.projects_file):
+                return []
+            with open(self.projects_file, "r", encoding="utf-8") as file:
+                loaded = json.load(file)
+            if not isinstance(loaded, list):
+                return []
+            return [
+                normalize_project(item)
+                for item in loaded
+                if isinstance(item, dict)
+            ]
+        except (OSError, ValueError, TypeError):
+            return []
 
     def save_projects(self):
+        """Write projects atomically so an interrupted save cannot truncate data."""
+        temporary_path = self.projects_file + ".tmp"
         try:
-            with open(
-                PROJECTS_FILE,
-                "w",
-                encoding="utf-8"
-            ) as file:
-                json.dump(
-                    self.projects,
-                    file,
-                    indent=4
-                )
-
+            with open(temporary_path, "w", encoding="utf-8") as file:
+                json.dump(self.projects, file, indent=4, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary_path, self.projects_file)
             return True
-
         except Exception as error:
+            try:
+                if os.path.exists(temporary_path):
+                    os.remove(temporary_path)
+            except OSError:
+                pass
             self.message("Save failed: " + str(error))
             return False
 
@@ -467,14 +604,14 @@ class IDEA2APK(App):
 
         for index, project in enumerate(self.projects):
             if project.get("id") == data["id"]:
-                self.projects[index] = data
+                self.projects[index] = copy.deepcopy(data)
                 found = True
                 break
 
         if not found:
-            self.projects.append(data)
+            self.projects.append(copy.deepcopy(data))
 
-        self.current_project = data
+        self.current_project = copy.deepcopy(data)
 
         if self.save_projects():
             self.message("Project saved successfully.")
@@ -525,8 +662,8 @@ class IDEA2APK(App):
             self.project_list.add_widget(row)
 
     def edit_project(self, project):
-        self.current_project = project
-        self.selected_template_id = project.get("template_id", "shop_inventory")
+        self.current_project = copy.deepcopy(project)
+        self.selected_template_id = project.get("template_id")
 
         self.name_input.text = project.get("name", "")
         self.description_input.text = project.get("description", "")
@@ -656,7 +793,7 @@ jobs:
             return
 
         try:
-            os.makedirs(EXPORT_DIR, exist_ok=True)
+            os.makedirs(self.export_dir, exist_ok=True)
 
             data = self.current_project or {
                 "name": "MyBusiness",
@@ -673,7 +810,7 @@ jobs:
                 folder_name = "MyBusiness"
 
             zip_path = os.path.join(
-                EXPORT_DIR,
+                self.export_dir,
                 folder_name + ".zip"
             )
 
@@ -934,7 +1071,7 @@ jobs:
             }
 
             folder = os.path.join(
-                EXPORT_DIR,
+                self.export_dir,
                 "apk_build"
             )
 
@@ -1111,6 +1248,18 @@ jobs:
         )
 
         popup.open()
+
+    def start_new_project(self, *args):
+        """Start a clean project without inheriting another project's ID or approval."""
+        self.current_project = None
+        self.selected_template_id = None
+        self.generated_code = ""
+        self.name_input.text = ""
+        self.description_input.text = ""
+        self.target_input.text = ""
+        self.type_input.text = ""
+        self.features_input.text = ""
+        self.manager.current = "planner"
 
     def open_planner(self, *args):
         self.manager.current = "planner"

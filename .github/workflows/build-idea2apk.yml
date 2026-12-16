@@ -18,7 +18,7 @@ on:
       - ".github/workflows/**"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: idea2apk-android-build-${{ github.ref }}
@@ -64,7 +64,7 @@ jobs:
 
       - name: Validate Python source and run tests
         run: |
-          python -m compileall -q main.py project_schema.py template_catalog.py generator_engine.py github_builder.py auto_fixer.py
+          python -m compileall -q main.py blueprint_engine.py project_schema.py template_catalog.py generator_engine.py github_builder.py auto_fixer.py
           python -m unittest discover -s tests -v
 
       - name: Build APK with automatic repair
@@ -78,11 +78,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Publish APK on GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="idea2apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" bin/*.apk \
-            --title "IDEA2APK build ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated IDEA2APK Android APK build. Download the APK asset directly from this release."

@@ -27,6 +27,7 @@ from kivy.uix.scrollview import ScrollView
 
 APP_TITLE = __APP_TITLE__
 APP_DESCRIPTION = __APP_DESCRIPTION__
+APP_SPECIFICATION = __APP_SPECIFICATION__
 
 
 class GeneratedApp(App):
@@ -263,4 +264,5 @@ if __name__ == "__main__":
         template
         .replace("__APP_TITLE__", json.dumps(safe_title))
         .replace("__APP_DESCRIPTION__", json.dumps(description))
+        .replace("__APP_SPECIFICATION__", json.dumps(data.get("blueprint_text", "")))
     )
