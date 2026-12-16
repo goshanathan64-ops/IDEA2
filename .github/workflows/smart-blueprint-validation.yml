@@ -93,3 +93,6 @@ jobs:
           print("PASS: approved blueprint text injected into generated code")
           print("PASS: project schema preserves blueprint approval and content")
           PY
+
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
