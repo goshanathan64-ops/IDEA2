@@ -29,14 +29,26 @@ from kivy.uix.popup import Popup
 
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECTS_FILE = os.path.join(APP_DIR, "idea2apk_projects.json")
-EXPORT_DIR = os.path.join(APP_DIR, "exports")
 
 
 class IDEA2APK(App):
 
     def build(self):
         self.title = "IDEA2APK NEXT"
+        self.data_dir = self.user_data_dir
+        os.makedirs(self.data_dir, exist_ok=True)
+        self.projects_file = os.path.join(self.data_dir, "idea2apk_projects.json")
+        self.export_dir = os.path.join(self.data_dir, "exports")
+        legacy_projects_file = os.path.join(APP_DIR, "idea2apk_projects.json")
+        if (
+            not os.path.exists(self.projects_file)
+            and os.path.isfile(legacy_projects_file)
+            and os.path.abspath(legacy_projects_file) != os.path.abspath(self.projects_file)
+        ):
+            try:
+                shutil.copy2(legacy_projects_file, self.projects_file)
+            except OSError:
+                pass
         self.projects = self.load_projects()
         self.current_project = None
         self.selected_template_id = None
@@ -535,9 +547,9 @@ class IDEA2APK(App):
     def load_projects(self):
         """Load saved projects without sharing mutable objects with the editor."""
         try:
-            if not os.path.exists(PROJECTS_FILE):
+            if not os.path.exists(self.projects_file):
                 return []
-            with open(PROJECTS_FILE, "r", encoding="utf-8") as file:
+            with open(self.projects_file, "r", encoding="utf-8") as file:
                 loaded = json.load(file)
             if not isinstance(loaded, list):
                 return []
@@ -551,13 +563,13 @@ class IDEA2APK(App):
 
     def save_projects(self):
         """Write projects atomically so an interrupted save cannot truncate data."""
-        temporary_path = PROJECTS_FILE + ".tmp"
+        temporary_path = self.projects_file + ".tmp"
         try:
             with open(temporary_path, "w", encoding="utf-8") as file:
                 json.dump(self.projects, file, indent=4, ensure_ascii=False)
                 file.flush()
                 os.fsync(file.fileno())
-            os.replace(temporary_path, PROJECTS_FILE)
+            os.replace(temporary_path, self.projects_file)
             return True
         except Exception as error:
             try:
@@ -767,7 +779,7 @@ jobs:
             return
 
         try:
-            os.makedirs(EXPORT_DIR, exist_ok=True)
+            os.makedirs(self.export_dir, exist_ok=True)
 
             data = self.current_project or {
                 "name": "MyBusiness",
@@ -784,7 +796,7 @@ jobs:
                 folder_name = "MyBusiness"
 
             zip_path = os.path.join(
-                EXPORT_DIR,
+                self.export_dir,
                 folder_name + ".zip"
             )
 
@@ -1045,7 +1057,7 @@ jobs:
             }
 
             folder = os.path.join(
-                EXPORT_DIR,
+                self.export_dir,
                 "apk_build"
             )
 
