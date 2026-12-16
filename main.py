@@ -288,13 +288,12 @@ class IDEA2APK(App):
             spacing=dp(8)
         )
 
-        root.add_widget(
-            self.make_label(
-                "GENERATED APP CODE",
-                45,
-                20
-            )
+        self.result_heading = self.make_label(
+            "BLUEPRINT REVIEW",
+            45,
+            20
         )
+        root.add_widget(self.result_heading)
 
         self.result_text = TextInput(
             readonly=True,
@@ -401,6 +400,7 @@ class IDEA2APK(App):
 
         self.generated_code = ""
         self.current_project = data
+        self.result_heading.text = "BLUEPRINT REVIEW"
         self.result_text.text = blueprint_text
         self.manager.current = "result"
         self.message(
@@ -485,12 +485,28 @@ class IDEA2APK(App):
             self.message("Your app details have changed since blueprint approval. Generate and approve a fresh blueprint first.")
             return
 
+        saved_project = next(
+            (
+                project for project in self.projects
+                if project.get("id") == data.get("id")
+            ),
+            None
+        )
+        if (
+            not saved_project
+            or not saved_project.get("blueprint_approved")
+            or saved_project.get("blueprint_text") != data.get("blueprint_text")
+        ):
+            self.message("Save this approved blueprint first, then generate app code.")
+            return
+
         try:
             from generator_engine import generate_app_code
 
             code = generate_app_code(data)
             self.generated_code = code
             self.current_project = data
+            self.result_heading.text = "GENERATED APP CODE"
             self.result_text.text = code
             self.manager.current = "result"
             self.message(
