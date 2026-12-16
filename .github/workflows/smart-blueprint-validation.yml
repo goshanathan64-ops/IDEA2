@@ -1,0 +1,95 @@
+name: Smart Blueprint Validation
+
+on:
+  push:
+    branches:
+      - feature/smart-blueprint-v2
+    paths:
+      - "main.py"
+      - "blueprint_engine.py"
+      - "generator_engine.py"
+      - "project_schema.py"
+      - ".github/workflows/smart-blueprint-validation.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "main.py"
+      - "blueprint_engine.py"
+      - "generator_engine.py"
+      - "project_schema.py"
+      - ".github/workflows/smart-blueprint-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Syntax and blueprint checks (no APK build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile changed Python modules
+        run: python -m py_compile main.py blueprint_engine.py generator_engine.py project_schema.py
+
+      - name: Test blueprint completion, code injection, and project persistence
+        run: |
+          python - <<'PY'
+          from blueprint_engine import SECTIONS, build_blueprint, format_blueprint
+          from generator_engine import generate_app_code
+          from project_schema import normalize_project, validate_project
+
+          sample = {
+              "id": "validation-project",
+              "name": "NexGen Shop Manager",
+              "description": "Manage products, stock, sales and expenses offline.",
+              "target": "Small shop owners",
+              "app_type": "Business",
+              "features": ["product_catalogue", "stock_tracking", "record_sales"],
+              "template_id": "shop_inventory",
+          }
+
+          blueprint = build_blueprint(sample)
+          assert len(SECTIONS) == 16, "Expected all 16 blueprint sections"
+          assert len(blueprint["sections"]) == 16, "Blueprint did not generate all sections"
+          assert [section["title"] for section in blueprint["sections"]] == SECTIONS
+          assert all(section["status"] == "suggested" for section in blueprint["sections"])
+          assert "Suggestions" in format_blueprint(blueprint)
+          assert "USD and ZiG transactions separate" in " ".join(
+              blueprint["sections"][7]["items"]
+          )
+
+          blueprint_text = format_blueprint(blueprint)
+          generated = generate_app_code({
+              "name": sample["name"],
+              "description": sample["description"],
+              "blueprint_text": blueprint_text,
+          })
+          assert "APP_SPECIFICATION =" in generated
+          assert "IDEA2APK COMPLETE APP BLUEPRINT" in generated
+          assert "NexGen Shop Manager" in generated
+
+          project = normalize_project({
+              **sample,
+              "blueprint": blueprint,
+              "blueprint_text": blueprint_text,
+              "blueprint_approved": True,
+          })
+          errors, _warnings = validate_project(project)
+          assert not errors, "Project schema rejected valid project: " + repr(errors)
+          assert project["blueprint_approved"] is True
+          assert project["blueprint_text"] == blueprint_text
+          assert project["blueprint"]["version"] == 2
+
+          print("PASS: all 16 blueprint sections generated")
+          print("PASS: shop-specific rules and suggestion labels present")
+          print("PASS: approved blueprint text injected into generated code")
+          print("PASS: project schema preserves blueprint approval and content")
+          PY
