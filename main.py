@@ -326,6 +326,20 @@ class IDEA2APK(App):
 
         root.add_widget(
             self.make_button(
+                "SAVE PROJECT",
+                self.save_current_project
+            )
+        )
+
+        root.add_widget(
+            self.make_button(
+                "GENERATE APP CODE",
+                self.generate_app_code
+            )
+        )
+
+        root.add_widget(
+            self.make_button(
                 "EXPORT PROJECT ZIP",
                 self.export_project_zip
             )
