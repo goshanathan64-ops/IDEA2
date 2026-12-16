@@ -469,6 +469,22 @@ class IDEA2APK(App):
             self.message("Generate, review and approve the blueprint before generating app code.")
             return
 
+        approved_inputs = (data.get("blueprint") or {}).get("user_inputs", {})
+        current_features = [
+            item.strip()
+            for item in data.get("features", "").replace("\\n", ",").split(",")
+            if item.strip()
+        ]
+        if (
+            approved_inputs.get("name") != data.get("name")
+            or approved_inputs.get("description") != (data.get("description") or "Not provided by user")
+            or approved_inputs.get("target") != (data.get("target") or "Not provided by user")
+            or approved_inputs.get("category") != (data.get("app_type") or data.get("category") or "General")
+            or approved_inputs.get("features", []) != current_features
+        ):
+            self.message("Your app details have changed since blueprint approval. Generate and approve a fresh blueprint first.")
+            return
+
         try:
             from generator_engine import generate_app_code
 
