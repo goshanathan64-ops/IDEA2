@@ -29,7 +29,7 @@ class SmartBlueprintTests(unittest.TestCase):
         blueprint = build_blueprint(self.shop)
         workflow = " ".join(blueprint["sections"][7]["items"])
         self.assertIn("USD and ZiG transactions separate", workflow)
-        self.assertIn("low-stock", workflow)
+        self.assertIn("stock reaches", workflow)
 
     def test_user_inputs_are_preserved(self):
         blueprint = build_blueprint(self.shop)
