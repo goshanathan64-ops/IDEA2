@@ -472,7 +472,7 @@ class IDEA2APK(App):
         approved_inputs = (data.get("blueprint") or {}).get("user_inputs", {})
         current_features = [
             item.strip()
-            for item in data.get("features", "").replace("\\n", ",").split(",")
+            for item in data.get("features", "").replace("\n", ",").split(",")
             if item.strip()
         ]
         if (
