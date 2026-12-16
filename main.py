@@ -376,7 +376,7 @@ class IDEA2APK(App):
                 or (
                     "shop_inventory"
                     if re.search(
-                        r"\\b(shop|retail|inventory|tuckshop)\\b",
+                        r"\b(shop|retail|inventory|tuckshop)\b",
                         " ".join([name, description, self.type_input.text]).lower()
                     )
                     else None
