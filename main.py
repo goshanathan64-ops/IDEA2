@@ -5,6 +5,7 @@ import json
 import uuid
 import zipfile
 import shutil
+import copy
 
 from kivy.app import App
 from kivy.metrics import dp, sp
@@ -117,7 +118,7 @@ class IDEA2APK(App):
         layout.add_widget(
             self.make_button(
                 "SMART APP PLANNER",
-                self.open_planner
+                self.start_new_project
             )
         )
 
@@ -522,35 +523,38 @@ class IDEA2APK(App):
     # SAVE AND LOAD PROJECTS
 
     def load_projects(self):
+        """Load saved projects without sharing mutable objects with the editor."""
         try:
-            if os.path.exists(PROJECTS_FILE):
-                with open(
-                    PROJECTS_FILE,
-                    "r",
-                    encoding="utf-8"
-                ) as file:
-                    return json.load(file)
-        except Exception:
-            pass
-
-        return []
+            if not os.path.exists(PROJECTS_FILE):
+                return []
+            with open(PROJECTS_FILE, "r", encoding="utf-8") as file:
+                loaded = json.load(file)
+            if not isinstance(loaded, list):
+                return []
+            return [
+                normalize_project(item)
+                for item in loaded
+                if isinstance(item, dict)
+            ]
+        except (OSError, ValueError, TypeError):
+            return []
 
     def save_projects(self):
+        """Write projects atomically so an interrupted save cannot truncate data."""
+        temporary_path = PROJECTS_FILE + ".tmp"
         try:
-            with open(
-                PROJECTS_FILE,
-                "w",
-                encoding="utf-8"
-            ) as file:
-                json.dump(
-                    self.projects,
-                    file,
-                    indent=4
-                )
-
+            with open(temporary_path, "w", encoding="utf-8") as file:
+                json.dump(self.projects, file, indent=4, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary_path, PROJECTS_FILE)
             return True
-
         except Exception as error:
+            try:
+                if os.path.exists(temporary_path):
+                    os.remove(temporary_path)
+            except OSError:
+                pass
             self.message("Save failed: " + str(error))
             return False
 
@@ -564,14 +568,14 @@ class IDEA2APK(App):
 
         for index, project in enumerate(self.projects):
             if project.get("id") == data["id"]:
-                self.projects[index] = data
+                self.projects[index] = copy.deepcopy(data)
                 found = True
                 break
 
         if not found:
-            self.projects.append(data)
+            self.projects.append(copy.deepcopy(data))
 
-        self.current_project = data
+        self.current_project = copy.deepcopy(data)
 
         if self.save_projects():
             self.message("Project saved successfully.")
@@ -622,7 +626,7 @@ class IDEA2APK(App):
             self.project_list.add_widget(row)
 
     def edit_project(self, project):
-        self.current_project = project
+        self.current_project = copy.deepcopy(project)
         self.selected_template_id = project.get("template_id", "shop_inventory")
 
         self.name_input.text = project.get("name", "")
@@ -1208,6 +1212,18 @@ jobs:
         )
 
         popup.open()
+
+    def start_new_project(self, *args):
+        """Start a clean project without inheriting another project's ID or approval."""
+        self.current_project = None
+        self.selected_template_id = "shop_inventory"
+        self.generated_code = ""
+        self.name_input.text = ""
+        self.description_input.text = ""
+        self.target_input.text = ""
+        self.type_input.text = ""
+        self.features_input.text = ""
+        self.manager.current = "planner"
 
     def open_planner(self, *args):
         self.manager.current = "planner"
