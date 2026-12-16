@@ -39,7 +39,7 @@ class IDEA2APK(App):
         self.title = "IDEA2APK NEXT"
         self.projects = self.load_projects()
         self.current_project = None
-        self.selected_template_id = "shop_inventory"
+        self.selected_template_id = None
         self.generated_code = ""
 
         self.manager = ScreenManager()
@@ -371,7 +371,17 @@ class IDEA2APK(App):
             "app_type": self.type_input.text.strip(),
             "features": self.features_input.text.strip(),
             "category": self.type_input.text.strip().lower() or "business",
-            "template_id": self.selected_template_id or "shop_inventory",
+            "template_id": (
+                self.selected_template_id
+                or (
+                    "shop_inventory"
+                    if re.search(
+                        r"\\b(shop|retail|inventory|tuckshop)\\b",
+                        " ".join([name, description, self.type_input.text]).lower()
+                    )
+                    else None
+                )
+            ),
             "blueprint": (self.current_project or {}).get("blueprint"),
             "blueprint_text": (self.current_project or {}).get("blueprint_text", ""),
             "blueprint_approved": (self.current_project or {}).get("blueprint_approved", False)
@@ -464,6 +474,14 @@ class IDEA2APK(App):
         data = self.get_project_data()
 
         if not data:
+            return
+
+        if data.get("template_id") != "shop_inventory":
+            self.message(
+                "This app idea does not have a working code-generation template yet. "
+                "Select Shop & Inventory from Template Gallery, or use an app idea "
+                "that matches that template. Other templates are still planned."
+            )
             return
 
         if not data.get("blueprint_text") or not data.get("blueprint_approved"):
@@ -627,7 +645,7 @@ class IDEA2APK(App):
 
     def edit_project(self, project):
         self.current_project = copy.deepcopy(project)
-        self.selected_template_id = project.get("template_id", "shop_inventory")
+        self.selected_template_id = project.get("template_id")
 
         self.name_input.text = project.get("name", "")
         self.description_input.text = project.get("description", "")
@@ -1216,7 +1234,7 @@ jobs:
     def start_new_project(self, *args):
         """Start a clean project without inheriting another project's ID or approval."""
         self.current_project = None
-        self.selected_template_id = "shop_inventory"
+        self.selected_template_id = None
         self.generated_code = ""
         self.name_input.text = ""
         self.description_input.text = ""
