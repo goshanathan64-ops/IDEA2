@@ -10,7 +10,7 @@ def infer_template_id(name="", description="", category="", selected_template_id
     if selected_template_id:
         return selected_template_id
     text = " ".join((str(name or ""), str(description or ""), str(category or ""))).lower()
-    if re.search(r"\\b(shop|retail|inventory|tuckshop)\\b", text):
+    if re.search(r"\b(shop|retail|inventory|tuckshop)\b", text):
         return "shop_inventory"
     return None
 
