@@ -16,6 +16,7 @@ from threading import Thread
 from github_builder import upload_and_dispatch
 from project_schema import normalize_project, validate_project
 from template_catalog import list_templates
+from blueprint_engine import build_blueprint, format_blueprint
 
 from kivy.uix.screenmanager import ScreenManager, Screen
 from kivy.uix.boxlayout import BoxLayout
@@ -306,6 +307,13 @@ class IDEA2APK(App):
 
         root.add_widget(
             self.make_button(
+                "EDIT / APPROVE BLUEPRINT",
+                self.edit_blueprint
+            )
+        )
+
+        root.add_widget(
+            self.make_button(
                 "EXPORT PROJECT ZIP",
                 self.export_project_zip
             )
@@ -363,7 +371,10 @@ class IDEA2APK(App):
             "app_type": self.type_input.text.strip(),
             "features": self.features_input.text.strip(),
             "category": self.type_input.text.strip().lower() or "business",
-            "template_id": self.selected_template_id or "shop_inventory"
+            "template_id": self.selected_template_id or "shop_inventory",
+            "blueprint": (self.current_project or {}).get("blueprint"),
+            "blueprint_text": (self.current_project or {}).get("blueprint_text", ""),
+            "blueprint_approved": (self.current_project or {}).get("blueprint_approved", False)
         }
 
         data = normalize_project(data)
@@ -381,20 +392,70 @@ class IDEA2APK(App):
         if not data:
             return
 
-        blueprint = (
-            "IDEA2APK APP BLUEPRINT\n\n"
-            "APP NAME: " + data["name"] + "\n\n"
-            "DESCRIPTION: " + data["description"] + "\n\n"
-            "TARGET USERS: " + data["target"] + "\n\n"
-            "APP TYPE: " + data["app_type"] + "\n\n"
-            "FEATURES:\n" + data["features"] + "\n\n"
-            "NEXT STEP: Generate the application code."
+        structured = build_blueprint(data)
+        blueprint_text = format_blueprint(structured)
+
+        data["blueprint"] = structured
+        data["blueprint_text"] = blueprint_text
+        data["blueprint_approved"] = False
+
+        self.generated_code = ""
+        self.current_project = data
+        self.result_text.text = blueprint_text
+        self.manager.current = "result"
+        self.message(
+            "Blueprint V2 generated. Review the suggestions and use "
+            "EDIT / APPROVE BLUEPRINT before generating app code."
         )
 
-        self.generated_code = blueprint
-        self.current_project = data
-        self.result_text.text = blueprint
-        self.manager.current = "result"
+    def edit_blueprint(self, *args):
+        if not self.current_project or not self.current_project.get("blueprint_text"):
+            self.message("Generate a blueprint first.")
+            return
+
+        body = BoxLayout(
+            orientation="vertical",
+            padding=dp(10),
+            spacing=dp(8)
+        )
+        editor = TextInput(
+            text=self.current_project.get("blueprint_text", ""),
+            multiline=True,
+            font_size=sp(13)
+        )
+        body.add_widget(editor)
+
+        actions = BoxLayout(
+            size_hint_y=None,
+            height=dp(46),
+            spacing=dp(8)
+        )
+        save_button = Button(text="APPROVE BLUEPRINT")
+        cancel_button = Button(text="CANCEL")
+        actions.add_widget(save_button)
+        actions.add_widget(cancel_button)
+        body.add_widget(actions)
+
+        popup = Popup(
+            title="REVIEW AND EDIT BLUEPRINT",
+            content=body,
+            size_hint=(0.96, 0.92)
+        )
+
+        def approve(_button):
+            edited = editor.text.strip()
+            if not edited:
+                self.message("Blueprint cannot be empty.")
+                return
+            self.current_project["blueprint_text"] = edited
+            self.current_project["blueprint_approved"] = True
+            self.result_text.text = edited
+            popup.dismiss()
+            self.message("Blueprint approved. Save the project before generating code.")
+
+        save_button.bind(on_release=approve)
+        cancel_button.bind(on_release=popup.dismiss)
+        popup.open()
 
     # APP CODE GENERATION
 
@@ -402,6 +463,10 @@ class IDEA2APK(App):
         data = self.get_project_data()
 
         if not data:
+            return
+
+        if not data.get("blueprint_text") or not data.get("blueprint_approved"):
+            self.message("Generate, review and approve the blueprint before generating app code.")
             return
 
         try:
