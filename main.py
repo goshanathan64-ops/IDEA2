@@ -16,7 +16,7 @@ from threading import Thread
 
 from github_builder import upload_and_dispatch
 from project_schema import normalize_project, validate_project
-from template_catalog import list_templates
+from template_catalog import list_templates, infer_template_id
 from blueprint_engine import build_blueprint, format_blueprint
 
 from kivy.uix.screenmanager import ScreenManager, Screen
@@ -371,16 +371,8 @@ class IDEA2APK(App):
             "app_type": self.type_input.text.strip(),
             "features": self.features_input.text.strip(),
             "category": self.type_input.text.strip().lower() or "business",
-            "template_id": (
-                self.selected_template_id
-                or (
-                    "shop_inventory"
-                    if re.search(
-                        r"\b(shop|retail|inventory|tuckshop)\b",
-                        " ".join([name, description, self.type_input.text]).lower()
-                    )
-                    else None
-                )
+            "template_id": infer_template_id(
+                name, description, self.type_input.text, self.selected_template_id
             ),
             "blueprint": (self.current_project or {}).get("blueprint"),
             "blueprint_text": (self.current_project or {}).get("blueprint_text", ""),
